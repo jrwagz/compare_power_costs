@@ -679,3 +679,108 @@ def test_main_valid_day_returns_zero(tmp_path, monkeypatch, caplog) -> None:
     caplog.set_level(logging.INFO, logger="compare_power_costs")
     assert compare_power_costs.main() == 0
     assert "SUMMARY" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected_usages", "expected_warning_lines"),
+    [
+        pytest.param(
+            ["1:00,0.5", "2:00,", "3:00,0.7"], [0.5, 0.7], [3], id="empty-usage"
+        ),
+        pytest.param(["1:00,0.5", "2:00,abc"], [0.5], [3], id="non-numeric-usage"),
+        pytest.param(["1:00,0.5", "2:00"], [0.5], [3], id="missing-column"),
+        pytest.param(["25:00,0.5", "1:00,0.5"], [0.5], [2], id="invalid-hour"),
+        pytest.param(["1:00,nan", "2:00,0.5"], [0.5], [2], id="nan-usage"),
+        pytest.param(
+            ["1:00,0.5", "", "2:00,0.7"], [0.5, 0.7], [], id="empty-line"
+        ),
+        pytest.param(
+            ["99999999999999999999:00,1", "1:00,0.5"],
+            [0.5],
+            [2],
+            id="overflow-hour",
+        ),
+    ],
+)
+def test_get_hourly_usage_entries_from_rmp_csvs_skips_unreadable_rows(
+    tmp_path, caplog, lines, expected_usages, expected_warning_lines
+) -> None:
+    """Unreadable rows in the normal format are skipped and reported by line."""
+    csv_file = tmp_path / "2024-09-03.csv"
+    csv_file.write_text("Hour,Usage\n" + "\n".join(lines) + "\n", encoding="utf-8")
+    caplog.set_level(logging.WARNING, logger="compare_power_costs")
+    entries = compare_power_costs.get_hourly_usage_entries_from_rmp_csvs([csv_file])
+    assert [usage for _, usage in entries] == expected_usages
+    assert caplog.messages == [
+        f"WARNING: {csv_file} line {line}: skipped unreadable row"
+        for line in expected_warning_lines
+    ]
+
+
+def test_get_hourly_usage_entries_from_rmp_csvs_bad_filename_warns_only_about_name(
+    tmp_path, caplog
+) -> None:
+    """A file whose name is not a date only logs the file name warning."""
+    csv_file = tmp_path / "notes.csv"
+    csv_file.write_text("Hour,Usage\n1:00,0.5\n", encoding="utf-8")
+    caplog.set_level(logging.WARNING, logger="compare_power_costs")
+    entries = compare_power_costs.get_hourly_usage_entries_from_rmp_csvs([csv_file])
+    assert entries == []
+    assert caplog.messages == [
+        f"WARNING: {csv_file} doesn't match YYYY-MM-DD.csv format!!!"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected_usages", "expected_warning_lines"),
+    [
+        pytest.param(
+            ["1/1/2024,0:00,0.6", "1/1/2024,1:00,", "1/1/2024,2:00,0.8"],
+            [0.6, 0.8],
+            [3],
+            id="empty-usage",
+        ),
+        pytest.param(
+            ["13/1/2024,0:00,0.6", "1/1/2024,1:00,0.7"],
+            [0.7],
+            [2],
+            id="invalid-date",
+        ),
+        pytest.param(["1/1/2024,0:00,0.6", ""], [0.6], [], id="empty-line"),
+        pytest.param(
+            ["1/1/99999999999999999999,0:00,1", "1/1/2024,1:00,0.7"],
+            [0.7],
+            [2],
+            id="overflow-year",
+        ),
+        pytest.param(
+            ["1/1/2024,0:00,0.6", "1/1/2024,1:00"],
+            [0.6],
+            [3],
+            id="missing-column",
+        ),
+        pytest.param(
+            ["1/1/2024,0:00,0.6", "1/1/2024,1:00,nan"],
+            [0.6],
+            [3],
+            id="nan-usage",
+        ),
+    ],
+)
+def test_get_hourly_usage_entries_from_alternative_csvs_skips_unreadable_rows(
+    tmp_path, caplog, lines, expected_usages, expected_warning_lines
+) -> None:
+    """Unreadable rows in the alternative format are skipped and reported by line."""
+    csv_file = tmp_path / "usage.csv"
+    csv_file.write_text(
+        "Date,Time,Usage\n" + "\n".join(lines) + "\n", encoding="utf-8"
+    )
+    caplog.set_level(logging.WARNING, logger="compare_power_costs")
+    entries = compare_power_costs.get_hourly_usage_entries_from_alternative_csvs(
+        [csv_file]
+    )
+    assert [usage for _, usage in entries] == expected_usages
+    assert caplog.messages == [
+        f"WARNING: {csv_file} line {line}: skipped unreadable row"
+        for line in expected_warning_lines
+    ]
