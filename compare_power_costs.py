@@ -12,6 +12,7 @@ import argparse
 import csv
 import json
 import logging
+import math
 import os
 import sys
 from dataclasses import dataclass
@@ -191,7 +192,10 @@ def hourly_usage_entries_from_rmp_csv_file(
             if not seen_header:
                 # This is the header!
                 seen_header = True
-            else:
+                continue
+            if not row:
+                continue
+            try:
                 # Get an int for the hour
                 usage_hour = int(row[0].split(":")[0]) - 1
                 usage_datetime = datetime(
@@ -201,7 +205,14 @@ def hourly_usage_entries_from_rmp_csv_file(
                     hour=usage_hour,
                 )
                 hour_kwh_usage = float(row[1])
-                hourly_entries.append((usage_datetime, hour_kwh_usage))
+                if not math.isfinite(hour_kwh_usage):
+                    raise ValueError("usage must be finite")
+            except (IndexError, ValueError):
+                logger.warning(
+                    f"WARNING: {csv_file} line {reader.line_num}: skipped unreadable row"
+                )
+                continue
+            hourly_entries.append((usage_datetime, hour_kwh_usage))
     return hourly_entries
 
 
@@ -242,7 +253,10 @@ def hourly_usage_entries_from_alternative_csv_file(
             if not seen_header:
                 # This is the header!
                 seen_header = True
-            else:
+                continue
+            if not row:
+                continue
+            try:
                 # Get an int for the hour
                 date_parts = row[0].split("/")
                 date_month = int(date_parts[0])
@@ -250,6 +264,8 @@ def hourly_usage_entries_from_alternative_csv_file(
                 date_year = int(date_parts[2])
                 usage_hour = int(row[1].split(":")[0])
                 hour_kwh_usage = float(row[2])
+                if not math.isfinite(hour_kwh_usage):
+                    raise ValueError("usage must be finite")
 
                 usage_datetime = datetime(
                     year=date_year,
@@ -257,7 +273,12 @@ def hourly_usage_entries_from_alternative_csv_file(
                     day=date_day,
                     hour=usage_hour,
                 )
-                hourly_entries.append((usage_datetime, hour_kwh_usage))
+            except (IndexError, ValueError):
+                logger.warning(
+                    f"WARNING: {csv_file} line {reader.line_num}: skipped unreadable row"
+                )
+                continue
+            hourly_entries.append((usage_datetime, hour_kwh_usage))
     return hourly_entries
 
 
