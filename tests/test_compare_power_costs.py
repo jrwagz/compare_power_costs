@@ -1,6 +1,8 @@
 """Unit tests for compare_power_costs rate and peak-hour logic."""
 
+import logging
 import re
+import sys
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -14,6 +16,7 @@ from compare_power_costs import (
     get_rate_schedule,
     get_tou_rates,
     is_peak_hour,
+    many_month_usage_summary_from_hourly_entries,
 )
 from current_peak_status import find_next_peak_change
 
@@ -590,3 +593,89 @@ def test_find_next_peak_change_during_peak(
         tuesday.replace(hour=19, minute=0, second=0), rmp_holidays
     )
     assert delta == timedelta(hours=3)
+
+
+# ---------------------------------------------------------------------------
+# many_month_usage_summary_from_hourly_entries — no-usage handling
+# ---------------------------------------------------------------------------
+
+
+def test_many_month_usage_summary_empty_entries(
+    rmp_holidays: RockyMountainPowerHolidays,
+) -> None:
+    """An empty list of entries returns only SUMMARY with zero usage."""
+    summary = many_month_usage_summary_from_hourly_entries([], rmp_holidays)
+    assert summary == {
+        "SUMMARY": {
+            "kWh": 0,
+            "block_cost": 0,
+            "ev_cost": 0,
+            "difference": 0,
+            "sum_peak_kWh": 0,
+            "off_peak_%": None,
+        }
+    }
+
+
+def test_many_month_usage_summary_zero_month_beside_usage(
+    rmp_holidays: RockyMountainPowerHolidays,
+) -> None:
+    """A 0 kWh month has no off-peak percentage; other months and SUMMARY do."""
+    entries = [
+        (datetime(2024, 9, 3, 18, 0), 1.0),
+        (datetime(2024, 9, 3, 2, 0), 3.0),
+        (datetime(2024, 8, 1, 12, 0), 0.0),
+    ]
+    summary = many_month_usage_summary_from_hourly_entries(entries, rmp_holidays)
+    assert summary["2024-08"]["off_peak_%"] is None
+    assert summary["2024-09"]["off_peak_%"] == 75.0
+    assert summary["SUMMARY"]["off_peak_%"] == 75.0
+
+
+def test_many_month_usage_summary_only_zero_usage_month(
+    rmp_holidays: RockyMountainPowerHolidays,
+) -> None:
+    """When the only month has 0 kWh, both the month and SUMMARY have no percentage."""
+    entries = [(datetime(2024, 9, 3, 2, 0), 0.0)]
+    summary = many_month_usage_summary_from_hourly_entries(entries, rmp_holidays)
+    assert summary["2024-09"]["off_peak_%"] is None
+    assert summary["SUMMARY"]["off_peak_%"] is None
+
+
+def test_many_month_usage_summary_example_values(
+    rmp_holidays: RockyMountainPowerHolidays,
+) -> None:
+    """Known usage entries produce the expected costs and off-peak percentage."""
+    entries = [
+        (datetime(2024, 9, 3, 18, 0), 1.0),
+        (datetime(2024, 9, 3, 2, 0), 3.0),
+    ]
+    summary = many_month_usage_summary_from_hourly_entries(entries, rmp_holidays)
+    for key in ("2024-09", "SUMMARY"):
+        assert summary[key] == {
+            "kWh": 4.0,
+            "block_cost": 0.508,
+            "ev_cost": 0.728,
+            "difference": -0.221,
+            "sum_peak_kWh": 1.0,
+            "off_peak_%": 75.0,
+        }
+
+
+def test_main_empty_folder_returns_error(tmp_path, monkeypatch, caplog) -> None:
+    """An empty folder logs an error, prints no JSON, and returns 1."""
+    monkeypatch.setattr(sys, "argv", ["compare_power_costs.py", str(tmp_path)])
+    caplog.set_level(logging.ERROR, logger="compare_power_costs")
+    assert compare_power_costs.main() == 1
+    assert caplog.messages == [f"No usage data found in {tmp_path}"]
+    assert "SUMMARY" not in caplog.text
+
+
+def test_main_valid_day_returns_zero(tmp_path, monkeypatch, caplog) -> None:
+    """A folder with one valid day logs its summary and returns 0."""
+    csv_file = tmp_path / "2024-09-01.csv"
+    csv_file.write_text("Hour,Usage\n1:00,0.5\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["compare_power_costs.py", str(tmp_path)])
+    caplog.set_level(logging.INFO, logger="compare_power_costs")
+    assert compare_power_costs.main() == 0
+    assert "SUMMARY" in caplog.text

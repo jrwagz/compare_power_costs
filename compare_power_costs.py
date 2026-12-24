@@ -471,9 +471,12 @@ def many_month_usage_summary_from_hourly_entries(
     overall_sum_peak_kwh = 0
     for _month, m_dict in month_sums.items():
         m_dict["difference"] = round(m_dict["block_cost"] - m_dict["ev_cost"], 3)
-        m_dict["off_peak_%"] = round(
-            100 * ((m_dict["kWh"] - m_dict["sum_peak_kWh"])) / m_dict["kWh"], 3
-        )
+        if m_dict["kWh"] == 0:
+            m_dict["off_peak_%"] = None
+        else:
+            m_dict["off_peak_%"] = round(
+                100 * ((m_dict["kWh"] - m_dict["sum_peak_kWh"])) / m_dict["kWh"], 3
+            )
         overall_block_cost += m_dict["block_cost"]
         overall_ev_cost += m_dict["ev_cost"]
         overall_kwh += m_dict["kWh"]
@@ -483,15 +486,20 @@ def many_month_usage_summary_from_hourly_entries(
         m_dict["ev_cost"] = round(m_dict["ev_cost"], 3)
         m_dict["sum_peak_kWh"] = round(m_dict["sum_peak_kWh"], 3)
 
+    if overall_kwh == 0:
+        overall_off_peak_pct = None
+    else:
+        overall_off_peak_pct = round(
+            100 * (overall_kwh - overall_sum_peak_kwh) / overall_kwh, 3
+        )
+
     month_sums["SUMMARY"] = {
         "kWh": round(overall_kwh, 3),
         "block_cost": round(overall_block_cost, 3),
         "ev_cost": round(overall_ev_cost, 3),
         "difference": round(overall_block_cost - overall_ev_cost, 3),
         "sum_peak_kWh": round(overall_sum_peak_kwh, 3),
-        "off_peak_%": round(
-            100 * (overall_kwh - overall_sum_peak_kwh) / overall_kwh, 3
-        ),
+        "off_peak_%": overall_off_peak_pct,
     }
 
     return month_sums
@@ -609,10 +617,14 @@ def main() -> int:
         hourly_usage_entries = get_hourly_usage_entries_from_rmp_csvs(
             csv_files=all_csv_files
         )
+    if not hourly_usage_entries:
+        logger.error(f"No usage data found in {opts.directory}")
+        return 1
     stats = many_month_usage_summary_from_hourly_entries(
         hourly_entries=hourly_usage_entries, rmp_holidays=rmp_holidays
     )
     logger.info(pretty_str_dict(stats))
+    return 0
 
 
 if __name__ == "__main__":
