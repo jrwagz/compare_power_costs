@@ -694,6 +694,12 @@ def test_main_valid_day_returns_zero(tmp_path, monkeypatch, caplog) -> None:
         pytest.param(
             ["1:00,0.5", "", "2:00,0.7"], [0.5, 0.7], [], id="empty-line"
         ),
+        pytest.param(
+            ["99999999999999999999:00,1", "1:00,0.5"],
+            [0.5],
+            [2],
+            id="overflow-hour",
+        ),
     ],
 )
 def test_get_hourly_usage_entries_from_rmp_csvs_skips_unreadable_rows(
@@ -741,6 +747,24 @@ def test_get_hourly_usage_entries_from_rmp_csvs_bad_filename_warns_only_about_na
             id="invalid-date",
         ),
         pytest.param(["1/1/2024,0:00,0.6", ""], [0.6], [], id="empty-line"),
+        pytest.param(
+            ["1/1/99999999999999999999,0:00,1", "1/1/2024,1:00,0.7"],
+            [0.7],
+            [2],
+            id="overflow-year",
+        ),
+        pytest.param(
+            ["1/1/2024,0:00,0.6", "1/1/2024,1:00"],
+            [0.6],
+            [3],
+            id="missing-column",
+        ),
+        pytest.param(
+            ["1/1/2024,0:00,0.6", "1/1/2024,1:00,nan"],
+            [0.6],
+            [3],
+            id="nan-usage",
+        ),
     ],
 )
 def test_get_hourly_usage_entries_from_alternative_csvs_skips_unreadable_rows(

@@ -207,7 +207,7 @@ def hourly_usage_entries_from_rmp_csv_file(
                 hour_kwh_usage = float(row[1])
                 if not math.isfinite(hour_kwh_usage):
                     raise ValueError("usage must be finite")
-            except (IndexError, ValueError):
+            except (IndexError, OverflowError, ValueError):
                 logger.warning(
                     f"WARNING: {csv_file} line {reader.line_num}: skipped unreadable row"
                 )
@@ -273,7 +273,7 @@ def hourly_usage_entries_from_alternative_csv_file(
                     day=date_day,
                     hour=usage_hour,
                 )
-            except (IndexError, ValueError):
+            except (IndexError, OverflowError, ValueError):
                 logger.warning(
                     f"WARNING: {csv_file} line {reader.line_num}: skipped unreadable row"
                 )
